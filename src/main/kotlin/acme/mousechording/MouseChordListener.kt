@@ -19,20 +19,28 @@ class MouseChordListener : EditorMouseListener {
     override fun mousePressed(event: EditorMouseEvent) {
         val button = mouseButton(event.mouseEvent) ?: return
 
-        val chord = state.press(button) ?: return
+        if (button == MouseButton.RIGHT && event.mouseEvent.isShiftDown) {
+            return
+        }
+
+        val chord = state.press(button)
+        val editor = event.editor
+
+        if (chord == null) {
+            if (button == MouseButton.RIGHT) {
+                event.consume()
+                val offset = event.offset
+                look(editor, offset)
+            }
+            return
+        }
 
         event.consume()
-
-        val editor = event.editor
 
         when (chord) {
             MouseChord.CUT -> cut(editor)
             MouseChord.PASTE -> paste(editor)
         }
-
-
-
-        log.info("Mouse chord: $chord")
     }
 
     private fun cut(editor: Editor) {
@@ -75,10 +83,42 @@ class MouseChordListener : EditorMouseListener {
         }
     }
 
+    private fun look(editor: Editor, offset: Int) {
+        val selectionModel = editor.selectionModel
+        val document = editor.document
+        val text = document.text
+        val character = text.getOrNull(offset) ?: return
+        if (!isWordChar(character)) return
+        var start = offset
+        while (start > 0 && isWordChar(text[start - 1])) {
+            start--
+        }
+        var end = offset
+        while (end < text.length && isWordChar(text[end])) {
+            end++
+        }
+        val word = text.substring(start, end)
+        val searchStart = if (selectionModel.selectedText == word) {
+            selectionModel.selectionEnd
+        } else {
+            end
+        }
+        var nextOccurrence = text.indexOf(word, searchStart)
+        if (nextOccurrence == -1) {
+            nextOccurrence = text.indexOf(word)
+        }
+
+        selectionModel.setSelection(nextOccurrence, nextOccurrence + word.length)
+    }
+
     override fun mouseReleased(event: EditorMouseEvent) {
         val button = mouseButton(event.mouseEvent) ?: return
 
         state.release(button)
+
+        if (button == MouseButton.RIGHT && !event.mouseEvent.isShiftDown) {
+            event.consume()
+        }
 
         log.info("Mouse released: ${state.current()}")
     }
@@ -90,5 +130,9 @@ class MouseChordListener : EditorMouseListener {
             MouseEvent.BUTTON3 -> MouseButton.RIGHT
             else -> null
         }
+    }
+
+    private fun isWordChar(char: Char): Boolean {
+        return char.isLetterOrDigit() || char == '_'
     }
 }

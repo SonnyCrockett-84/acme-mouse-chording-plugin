@@ -1,18 +1,24 @@
-<idea-plugin>
+<idea-plugin url="https://github.com/SonnyCrockett-84/acme-mouse-chording-plugin">
     <id>com.acme.mousechording</id>
-
     <name>Acme Mouse Chording</name>
-
     <vendor>Marius</vendor>
 
-    <description>
-        Acme-inspired mouse chording for IntelliJ IDEA.
-    </description>
+    <description><![CDATA[
+        Cut and paste text with mouse button combinations in the IntelliJ IDEA editor.
+        Inspired by Acme, this plugin lets you keep the left button down while editing.
+        <ul>
+            <li><b>Cut</b> — Drag to select text, keep holding left and click the middle button.</li>
+            <li><b>Paste</b> — Hold left and click right to insert clipboard text at the caret
+            or replace the selection.</li>
+        </ul>
+        <p>Release and press the second button again to repeat a command.
+        Use a mouse that supports simultaneous button presses in an editable project file.</p>
+        <p><a href="https://github.com/SonnyCrockett-84/acme-mouse-chording-plugin/issues">Report an issue</a></p>
+    ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
 
     <extensions defaultExtensionNs="com.intellij">
-        <editorFactoryMouseListener
-                implementation="acme.mousechording.MouseChordListener"/>
+        <editorFactoryMouseListener implementation="acme.mousechording.MouseChordListener"/>
     </extensions>
 </idea-plugin>
