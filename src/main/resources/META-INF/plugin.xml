@@ -1,0 +1,18 @@
+<idea-plugin>
+    <id>com.acme.mousechording</id>
+
+    <name>Acme Mouse Chording</name>
+
+    <vendor>Marius</vendor>
+
+    <description>
+        Acme-inspired mouse chording for IntelliJ IDEA.
+    </description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <editorFactoryMouseListener
+                implementation="acme.mousechording.MouseChordListener"/>
+    </extensions>
+</idea-plugin>
