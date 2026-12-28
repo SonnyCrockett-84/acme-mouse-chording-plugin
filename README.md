@@ -1,6 +1,6 @@
 # Acme Mouse Chording
 
-Cut and paste in the IntelliJ IDEA editor while keeping your left mouse button down. Inspired by the Acme editor, the plugin treats a second button press as an editing command.
+Cut, paste, search and run commands from the IntelliJ IDEA editor with Acme-inspired mouse gestures.
 
 ## Using the mouse
 
@@ -13,12 +13,33 @@ Press **left first** in an editable project file. Keep it down and press a secon
 
 Release the second button before pressing it again. Release the left button to finish.
 
+While still holding left, click the opposite button to reverse the last edit in the same editor:
+
+- **Middle then right (Snarf)** restores the cut text and keeps it on the clipboard.
+- **Right then middle** reverses only the last paste, including any text it replaced.
+
+This requires the original edit to remain at the top of the active editor's undo history. If another edit intervenes, release left and start a new gesture.
+
 **Try it:** Copy `abc`, then hold left at an insertion point and click right twice. You should see `abcabc`. Use the editor's Undo command to step back through your edits.
+
+## Look and Execute
+
+Release the left button before using these gestures.
+
+- **Right-click** a word to find its next occurrence. Click again in the same place to continue. Search wraps at the end of the document.
+- **Shift + right-click** opens the editor context menu.
+- **Middle-click** inside an existing selection to use the selected text. Outside a selection, only the word under the pointer is used. A word consists of letters, digits and underscores.
+
+Select `Look Hello` and middle-click inside it to search for `Hello` without opening a terminal.
+
+For a shell command, select the entire line of text, for example `git status`, without the line break. Middle-click inside it and review the command and working directory. Choose **Run in Terminal** to send it to a new Acme tab in the project directory. Cancel is the default.
+
+Only approve commands you understand. The configured shell interprets the entire line, including pipes and command separators. Commands may appear in shell history. Tabs, line breaks and control characters are rejected.
 
 ## Scope
 
 - Use a mouse or input device that sends simultaneous button presses. The bindings are fixed.
-- The plugin implements Cut and Paste. Acme's Execute and Look commands are outside its scope.
+- Enable the bundled Terminal plugin before installing Acme Mouse Chording.
 - Paste needs a text representation on the clipboard. The plugin does not paste images or preserve rich formatting.
 - Use one caret in an editable document. Multi-caret editing and read-only files are untested.
 
@@ -43,7 +64,7 @@ Find the ZIP in `build/distributions/`. The plugin ID is `com.acme.mousechording
 
 ## Clipboard and logging
 
-Cut replaces the clipboard with the selected text. Paste reads text from the clipboard. The plugin logs chord names and button states locally at INFO level. It does not log clipboard text or send it to a server.
+Cut replaces the clipboard with the selected text. Paste reads text from the clipboard. The plugin does not log clipboard contents or commands.
 
 ## Feedback
 

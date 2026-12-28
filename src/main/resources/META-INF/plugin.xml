@@ -4,12 +4,15 @@
     <vendor>Marius</vendor>
 
     <description><![CDATA[
-        Cut and paste text with mouse button combinations in the IntelliJ IDEA editor.
+        Cut, paste, search and run commands with the mouse in the IntelliJ IDEA editor.
         Inspired by Acme, this plugin lets you keep the left button down while editing.
         <ul>
             <li><b>Cut</b> — Drag to select text, keep holding left and click the middle button.</li>
             <li><b>Paste</b> — Hold left and click right to insert clipboard text at the caret
             or replace the selection.</li>
+            <li><b>Snarf</b> — Keep holding left and click middle then right to copy. Right then middle reverses the last paste.</li>
+            <li><b>Look</b> — Right-click a word to find its next occurrence. Shift + right-click opens the context menu.</li>
+            <li><b>Execute</b> — Middle-click selected text to review a single-line command before running it in a new terminal tab.</li>
         </ul>
         <p>Release and press the second button again to repeat a command.
         Use a mouse that supports simultaneous button presses in an editable project file.</p>
@@ -17,6 +20,7 @@
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
+    <depends>org.jetbrains.plugins.terminal</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <editorFactoryMouseListener implementation="acme.mousechording.MouseChordListener"/>

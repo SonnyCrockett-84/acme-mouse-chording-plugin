@@ -1,20 +1,26 @@
 package acme.mousechording
 
+import com.intellij.openapi.command.CommandProcessor
 import com.intellij.openapi.command.WriteCommandAction
-import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.command.undo.UndoManager
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.event.EditorMouseEvent
 import com.intellij.openapi.editor.event.EditorMouseListener
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.TextEditor
 import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.util.Key
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.awt.event.MouseEvent
+import java.util.UUID
 
 class MouseChordListener : EditorMouseListener {
 
-    private val log = Logger.getInstance(MouseChordListener::class.java)
-
-    private val state = MouseChordState()
+    private data class LastEdit(val stamp: Long, val undoTime: Long, val action: MouseChord)
+    private val lastEdit = Key.create<LastEdit>("acme.lastEdit")
+    private val chordState = Key.create<MouseChordState>("acme.chordState")
+    private val pendingExecute = Key.create<Int>("acme.execute.offset")
 
     override fun mousePressed(event: EditorMouseEvent) {
         val button = mouseButton(event.mouseEvent) ?: return
@@ -23,31 +29,56 @@ class MouseChordListener : EditorMouseListener {
             return
         }
 
-        val chord = state.press(button)
         val editor = event.editor
+        val state = editor.getUserData(chordState) ?: MouseChordState().also {
+            editor.putUserData(chordState, it)
+        }
+        if (button == MouseButton.LEFT) {
+            state.clear()
+            editor.putUserData(lastEdit, null)
+        }
+        if (button in state.current()) {
+            event.consume()
+            return
+        }
+        val chord = state.press(button)
+        editor.putUserData(pendingExecute, null)
 
         if (chord == null) {
-            if (button == MouseButton.RIGHT) {
-                event.consume()
-                val offset = event.offset
-                look(editor, offset)
+            when (button) {
+                MouseButton.RIGHT -> {
+                    event.consume()
+                    val offset = event.offset
+                    look(editor, offset)
+                }
+                MouseButton.MIDDLE -> {
+                    event.consume()
+                    editor.putUserData(pendingExecute, event.offset)
+                }
+                MouseButton.LEFT -> return
             }
             return
         }
 
         event.consume()
 
-        when (chord) {
+        val success = when (chord) {
             MouseChord.CUT -> cut(editor)
             MouseChord.PASTE -> paste(editor)
+            MouseChord.SNARF -> undoLastChord(editor, MouseChord.CUT)
+            MouseChord.UNDO_PASTE -> undoLastChord(editor, MouseChord.PASTE)
+        }
+
+        if (success) {
+            state.chordExecuted(chord)
         }
     }
 
-    private fun cut(editor: Editor) {
-        val project = editor.project ?: return
+    private fun cut(editor: Editor): Boolean {
+        if (editor.project == null || editor.isViewer || !editor.document.isWritable) return false
         val document = editor.document
         val selectionModel = editor.selectionModel
-        val selection = editor.selectionModel.selectedText ?: return
+        val selection = selectionModel.selectedText ?: return false
 
         val start = selectionModel.selectionStart
         val end = selectionModel.selectionEnd
@@ -56,26 +87,25 @@ class MouseChordListener : EditorMouseListener {
 
         clipboard.setContents(StringSelection(selection))
 
-
-        WriteCommandAction.runWriteCommandAction(project) {
+        return edit(editor, MouseChord.CUT) {
             document.deleteString(start, end)
         }
     }
 
-    private fun paste(editor: Editor) {
-        val project = editor.project ?: return
+    private fun paste(editor: Editor): Boolean {
+        if (editor.isViewer || !editor.document.isWritable) return false
         val document = editor.document
         val selectionModel = editor.selectionModel
 
         val clipboard = CopyPasteManager.getInstance()
-        val text = clipboard.getContents<String>(DataFlavor.stringFlavor) ?: return
+        val text = clipboard.getContents<String>(DataFlavor.stringFlavor) ?: return false
 
         val caretModel = editor.caretModel
         val start = selectionModel.selectionStart
         val end = selectionModel.selectionEnd
         val newOffset = start + text.length
 
-        WriteCommandAction.runWriteCommandAction(project) {
+        return edit(editor, MouseChord.PASTE) {
             document.replaceString(start, end, text)
 
             caretModel.moveToOffset(newOffset)
@@ -83,12 +113,38 @@ class MouseChordListener : EditorMouseListener {
         }
     }
 
-    private fun look(editor: Editor, offset: Int) {
-        val selectionModel = editor.selectionModel
+    private fun activeFile(editor: Editor): TextEditor? {
+        val project = editor.project ?: return null
+        return FileEditorManager.getInstance(project).selectedEditors
+            .filterIsInstance<TextEditor>().firstOrNull { it.editor === editor }
+    }
+
+    private fun edit(editor: Editor, action: MouseChord, change: Runnable): Boolean {
+        val project = editor.project ?: return false
         val document = editor.document
-        val text = document.text
-        val character = text.getOrNull(offset) ?: return
-        if (!isWordChar(character)) return
+        val manager = UndoManager.getInstance(project)
+        val processor = CommandProcessor.getInstance()
+        val file = activeFile(editor)?.takeIf {
+            processor.currentCommand == null && !processor.isUndoTransparentActionInProgress &&
+                !manager.isUndoOrRedoInProgress
+        }
+        val before = file?.let { manager.getNextUndoNanoTime(it) }
+        val stamp = document.modificationStamp
+        // A fresh group keeps consecutive pastes in separate undo steps.
+        WriteCommandAction.runWriteCommandAction(project, "Acme $action", UUID.randomUUID().toString(), change)
+        if (stamp == document.modificationStamp) return false
+        editor.putUserData(lastEdit, null)
+        if (file != null && manager.isUndoAvailable(file)) {
+            val after = manager.getNextUndoNanoTime(file)
+            if (after != -1L && after != before) {
+                editor.putUserData(lastEdit, LastEdit(document.modificationStamp, after, action))
+            }
+        }
+        return true
+    }
+
+    private fun wordRange(text: CharSequence, offset: Int): IntRange? {
+        if (text.getOrNull(offset)?.let(::isWordChar) != true) return null
         var start = offset
         while (start > 0 && isWordChar(text[start - 1])) {
             start--
@@ -97,30 +153,80 @@ class MouseChordListener : EditorMouseListener {
         while (end < text.length && isWordChar(text[end])) {
             end++
         }
-        val word = text.substring(start, end)
+        return start until end
+    }
+
+    private fun look(editor: Editor, offset: Int) {
+        val selectionModel = editor.selectionModel
+        val text = editor.document.charsSequence
+        val range = wordRange(text, offset) ?: return
+        val word = text.substring(range)
         val searchStart = if (selectionModel.selectedText == word) {
             selectionModel.selectionEnd
         } else {
-            end
+            range.last + 1
         }
+        selectNext(editor, word, searchStart)
+    }
+
+    private fun selectNext(editor: Editor, word: String, searchStart: Int) {
+        val text = editor.document.charsSequence
         var nextOccurrence = text.indexOf(word, searchStart)
         if (nextOccurrence == -1) {
             nextOccurrence = text.indexOf(word)
         }
 
-        selectionModel.setSelection(nextOccurrence, nextOccurrence + word.length)
+        if (nextOccurrence >= 0) {
+            editor.selectionModel.setSelection(nextOccurrence, nextOccurrence + word.length)
+        }
+    }
+
+    private fun execute(editor: Editor, offset: Int) {
+        val selection = editor.selectionModel
+        val text = editor.document.charsSequence
+        val selected = selection.selectionStart until selection.selectionEnd
+        val range = if (offset in selected) selected else wordRange(text, offset) ?: return
+        val command = text.substring(range)
+        if (command.startsWith("Look ")) {
+            val query = command.removePrefix("Look ").trim()
+            if (query.isNotEmpty()) selectNext(editor, query, range.last + 1)
+            return
+        }
+        TerminalCommand.confirmAndRun(editor.project ?: return, command)
+    }
+
+    private fun undoLastChord(editor: Editor, expected: MouseChord): Boolean {
+        val edit = editor.getUserData(lastEdit) ?: return false
+        editor.putUserData(lastEdit, null)
+        val project = editor.project ?: return false
+        val file = activeFile(editor) ?: return false
+        val document = editor.document
+        if (edit.action != expected || edit.stamp != document.modificationStamp) return false
+        val manager = UndoManager.getInstance(project)
+        if (CommandProcessor.getInstance().currentCommand != null || manager.isUndoOrRedoInProgress ||
+            !manager.isUndoAvailable(file) || manager.getNextUndoNanoTime(file) != edit.undoTime ||
+            manager.isNextUndoAskConfirmation(file)) return false
+        manager.undo(file)
+        return document.modificationStamp != edit.stamp
     }
 
     override fun mouseReleased(event: EditorMouseEvent) {
         val button = mouseButton(event.mouseEvent) ?: return
 
-        state.release(button)
+        event.editor.getUserData(chordState)?.release(button)
+        if (button == MouseButton.LEFT) event.editor.putUserData(lastEdit, null)
 
         if (button == MouseButton.RIGHT && !event.mouseEvent.isShiftDown) {
             event.consume()
         }
 
-        log.info("Mouse released: ${state.current()}")
+        if (button == MouseButton.MIDDLE) {
+            event.consume()
+            val editor = event.editor
+            val offset = editor.getUserData(pendingExecute) ?: return
+            editor.putUserData(pendingExecute, null)
+            execute(editor, offset)
+        }
     }
 
     private fun mouseButton(event: MouseEvent): MouseButton? {
