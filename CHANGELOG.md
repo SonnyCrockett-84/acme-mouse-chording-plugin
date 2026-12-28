@@ -4,6 +4,8 @@
 
 ### Added
 
+- Drag with the middle or right button to preview text and trigger Execute or Look on release.
+
 - Reverse the last cut or paste by clicking the opposite button while holding left. Reversing a cut keeps the copied text on the clipboard (Snarf).
 
 - Right-click to cycle through text matches. Shift + right-click opens the context menu.

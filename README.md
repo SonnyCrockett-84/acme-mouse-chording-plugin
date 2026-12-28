@@ -26,6 +26,11 @@ This requires the original edit to remain at the top of the active editor's undo
 
 Release the left button before using these gestures.
 
+- **Drag with right** to highlight a literal phrase in blue. Release to find the next match, including spaces and punctuation.
+- **Drag with middle** to highlight a command in red. Release to run an internal command such as `Look red fox` or review a shell command such as `git status` before running it.
+
+Drag in either direction. The temporary highlight leaves the original selection intact until a search selects a match. To cancel, drag back to the starting point before releasing.
+
 - **Right-click** a word to find its next occurrence. Click again in the same place to continue. Search wraps at the end of the document.
 - **Shift + right-click** opens the editor context menu.
 - **Middle-click** inside an existing selection to use the selected text. Outside a selection, only the word under the pointer is used. A word consists of letters, digits and underscores.

@@ -4,7 +4,9 @@ import com.intellij.openapi.command.CommandProcessor
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.command.undo.UndoManager
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.ScrollType
 import com.intellij.openapi.editor.event.EditorMouseEvent
+import com.intellij.openapi.editor.event.EditorMouseEventArea
 import com.intellij.openapi.editor.event.EditorMouseListener
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.TextEditor
@@ -20,16 +22,25 @@ class MouseChordListener : EditorMouseListener {
     private data class LastEdit(val stamp: Long, val undoTime: Long, val action: MouseChord)
     private val lastEdit = Key.create<LastEdit>("acme.lastEdit")
     private val chordState = Key.create<MouseChordState>("acme.chordState")
-    private val pendingExecute = Key.create<Int>("acme.execute.offset")
+    private val pendingSweep = Key.create<AcmeSweep>("acme.sweep")
+
+    private fun cancelSweep(editor: Editor) {
+        val sweep = editor.getUserData(pendingSweep) ?: return
+        editor.putUserData(pendingSweep, null)
+        sweep.dispose()
+        editor.getUserData(chordState)?.release(sweep.button)
+    }
 
     override fun mousePressed(event: EditorMouseEvent) {
         val button = mouseButton(event.mouseEvent) ?: return
+        val editor = event.editor
+        cancelSweep(editor)
+        if (event.area != EditorMouseEventArea.EDITING_AREA) return
 
         if (button == MouseButton.RIGHT && event.mouseEvent.isShiftDown) {
             return
         }
 
-        val editor = event.editor
         val state = editor.getUserData(chordState) ?: MouseChordState().also {
             editor.putUserData(chordState, it)
         }
@@ -42,20 +53,12 @@ class MouseChordListener : EditorMouseListener {
             return
         }
         val chord = state.press(button)
-        editor.putUserData(pendingExecute, null)
-
         if (chord == null) {
-            when (button) {
-                MouseButton.RIGHT -> {
-                    event.consume()
-                    val offset = event.offset
-                    look(editor, offset)
-                }
-                MouseButton.MIDDLE -> {
-                    event.consume()
-                    editor.putUserData(pendingExecute, event.offset)
-                }
-                MouseButton.LEFT -> return
+            if (button != MouseButton.LEFT) {
+                event.consume()
+                editor.putUserData(pendingSweep, AcmeSweep(editor, button, event.offset) {
+                    cancelSweep(editor)
+                })
             }
             return
         }
@@ -156,12 +159,12 @@ class MouseChordListener : EditorMouseListener {
         return start until end
     }
 
-    private fun look(editor: Editor, offset: Int) {
+    private fun look(editor: Editor, offset: Int, swept: IntRange) {
         val selectionModel = editor.selectionModel
         val text = editor.document.charsSequence
-        val range = wordRange(text, offset) ?: return
+        val range = if (swept.isEmpty()) wordRange(text, offset) ?: return else swept
         val word = text.substring(range)
-        val searchStart = if (selectionModel.selectedText == word) {
+        val searchStart = if (swept.isEmpty() && selectionModel.selectedText == word) {
             selectionModel.selectionEnd
         } else {
             range.last + 1
@@ -178,14 +181,19 @@ class MouseChordListener : EditorMouseListener {
 
         if (nextOccurrence >= 0) {
             editor.selectionModel.setSelection(nextOccurrence, nextOccurrence + word.length)
+            editor.scrollingModel.scrollTo(editor.offsetToLogicalPosition(nextOccurrence), ScrollType.MAKE_VISIBLE)
         }
     }
 
-    private fun execute(editor: Editor, offset: Int) {
+    private fun execute(editor: Editor, offset: Int, swept: IntRange) {
         val selection = editor.selectionModel
         val text = editor.document.charsSequence
         val selected = selection.selectionStart until selection.selectionEnd
-        val range = if (offset in selected) selected else wordRange(text, offset) ?: return
+        val range = when {
+            !swept.isEmpty() -> swept
+            offset in selected -> selected
+            else -> wordRange(text, offset) ?: return
+        }
         val command = text.substring(range)
         if (command.startsWith("Look ")) {
             val query = command.removePrefix("Look ").trim()
@@ -213,19 +221,23 @@ class MouseChordListener : EditorMouseListener {
     override fun mouseReleased(event: EditorMouseEvent) {
         val button = mouseButton(event.mouseEvent) ?: return
 
-        event.editor.getUserData(chordState)?.release(button)
-        if (button == MouseButton.LEFT) event.editor.putUserData(lastEdit, null)
-
-        if (button == MouseButton.RIGHT && !event.mouseEvent.isShiftDown) {
-            event.consume()
+        val editor = event.editor
+        val state = editor.getUserData(chordState) ?: return
+        if (button !in state.current()) return
+        state.release(button)
+        if (button == MouseButton.LEFT) {
+            editor.putUserData(lastEdit, null)
+            return
         }
-
-        if (button == MouseButton.MIDDLE) {
-            event.consume()
-            val editor = event.editor
-            val offset = editor.getUserData(pendingExecute) ?: return
-            editor.putUserData(pendingExecute, null)
-            execute(editor, offset)
+        event.consume()
+        val sweep = editor.getUserData(pendingSweep) ?: return
+        if (sweep.button != button) return
+        editor.putUserData(pendingSweep, null)
+        val range = sweep.finish(event.offset) ?: return
+        when (button) {
+            MouseButton.MIDDLE -> execute(editor, sweep.anchor, range)
+            MouseButton.RIGHT -> look(editor, sweep.anchor, range)
+            MouseButton.LEFT -> return
         }
     }
 

@@ -11,8 +11,8 @@
             <li><b>Paste</b> — Hold left and click right to insert clipboard text at the caret
             or replace the selection.</li>
             <li><b>Snarf</b> — Keep holding left and click middle then right to copy. Right then middle reverses the last paste.</li>
-            <li><b>Look</b> — Right-click a word to find its next occurrence. Shift + right-click opens the context menu.</li>
-            <li><b>Execute</b> — Middle-click selected text to review a single-line command before running it in a new terminal tab.</li>
+            <li><b>Look</b> — Right-click a word or drag with the right button to search for a phrase on release. Shift + right-click opens the context menu.</li>
+            <li><b>Execute</b> — Middle-click a selection or drag with the middle button. Release to run an internal Look command or review a shell command before running it.</li>
         </ul>
         <p>Release and press the second button again to repeat a command.
         Use a mouse that supports simultaneous button presses in an editable project file.</p>
